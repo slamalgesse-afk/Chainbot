@@ -41,7 +41,13 @@ function enterRoom(code, isHost) {
   el("waitRoomCode").textContent = code;
   el("inviteStatusText").textContent = "";
   showScreen("waitingScreen");
-  R.loop = setInterval(step, 700);
+  R.loop = setInterval(step, 800);
+  // تحديث فوري من Firebase عند أي تغيير، والمؤقت أعلاه احتياط
+  if (window.EventSource) {
+    R.stream = new EventSource(`${FIREBASE_DB_URL}/rooms/${code}.json`);
+    R.stream.addEventListener("put", step);
+    R.stream.addEventListener("patch", step);
+  }
   R.beat = setInterval(() => db(`rooms/${code}/players/${clientId}/t`, "PUT", Date.now()).catch(() => {}), 5000);
   R.clock = setInterval(countdown, 200);
 }
@@ -50,6 +56,7 @@ function leaveRoom(msg = "") {
   if (!R) return;
   const { code, isHost } = R;
   clearInterval(R.loop); clearInterval(R.beat); clearInterval(R.clock);
+  R.stream?.close();
   R = null;
   db(isHost ? `rooms/${code}` : `rooms/${code}/players/${clientId}`, "DELETE").catch(() => {});
   showScreen("startScreen");
@@ -66,7 +73,8 @@ function alive(id, p) {
 
 async function step() {
   const me = R;
-  if (!me || me.busy) return;
+  if (!me) return;
+  if (me.busy) { me.again = true; return; }
   me.busy = true;
   try {
     const room = await db(`rooms/${me.code}`);
@@ -77,7 +85,10 @@ async function step() {
     const g = me.isHost ? me.g : room.g;
     if (g) render(g); else renderWaiting(room);
   } catch (_) {
-  } finally { me.busy = false; }
+  } finally {
+    me.busy = false;
+    if (me.again && R === me) { me.again = false; setTimeout(step, 0); }
+  }
 }
 
 function activePlayers(room) {
@@ -214,7 +225,13 @@ function render(g) {
   el("botStateText").textContent = g.phase === "answer" ? `${g.names[g.buzz]} يجاوب الآن...` : g.msg || "";
   el("buzzerBtn").disabled = g.phase !== "hint" || Boolean(g.locked?.[clientId]);
   el("answerForm").classList.toggle("hidden-screen", !(g.phase === "answer" && mine));
-  if (g.phase === "answer") { el("answerInput").value = ""; if (mine) el("answerInput").focus(); sfx.buzzer(); }
+  if (g.phase === "answer") {
+    // لا نمسح ما كتبه اللاعب منذ ضغط الجرس
+    if (R.typing !== `${g.matchId}:${g.turn - 1}`) el("answerInput").value = "";
+    if (mine) el("answerInput").focus();
+    sfx.buzzer();
+    if (mine && R.pending === `${g.matchId}:${g.turn - 1}`) { R.pending = null; el("answerForm").requestSubmit(); }
+  }
   else if (g.phase === "reveal") (g.winner ? sfx.correct : sfx.wrong)();
   else if (g.msg) sfx.wrong();
   else sfx.hint();
@@ -249,18 +266,29 @@ async function buzz() {
   const g = R?.view;
   if (!g || g.phase !== "hint" || g.locked?.[clientId]) return;
   el("buzzerBtn").disabled = true;
+  // خانة الجواب تظهر فوراً، وتُخفى إذا سبقنا لاعب آخر
+  R.typing = `${g.matchId}:${g.turn}`;
+  el("answerInput").value = "";
+  el("answerForm").classList.remove("hidden-screen");
+  el("answerInput").focus();
   try {
     // أول ضغطة تحجز الدور، وقواعد Firebase ترفض ما بعدها
     await db(`claims/${R.code}_${g.matchId}_${g.turn}`, "PUT", clientId);
     await db(`rooms/${R.code}/in/${clientId}`, "PUT", { matchId: g.matchId, turn: g.turn, type: "buzz" });
-  } catch (_) {}
+  } catch (_) {
+    el("answerForm").classList.add("hidden-screen");
+    el("botStateText").textContent = "سبقك لاعب آخر!";
+  }
 }
 
 el("buzzerBtn").addEventListener("click", buzz);
 el("answerForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const g = R?.view;
-  if (!g || g.phase !== "answer" || g.buzz !== clientId) return;
+  if (!g) return;
+  // ضغط إرسال قبل وصول التحديث: نحفظ الجواب ونرسله عند وصوله
+  if (g.phase === "hint" && R.typing === `${g.matchId}:${g.turn}`) { R.pending = R.typing; el("botStateText").textContent = "جاري الإرسال..."; return; }
+  if (g.phase !== "answer" || g.buzz !== clientId) return;
   el("answerForm").classList.add("hidden-screen");
   db(`rooms/${R.code}/in/${clientId}`, "PUT", { matchId: g.matchId, turn: g.turn, type: "answer", text: el("answerInput").value.slice(0, 40) })
     .catch(() => el("answerForm").classList.remove("hidden-screen"));
