@@ -9,7 +9,10 @@
     <div id="playerCard"><div id="cardAvatar">؟</div>
       <div class="flex-1 min-w-0"><div id="cardName" class="font-black text-lg truncate"></div><div id="cardStats" class="text-xs text-slate-300"></div></div>
       <div id="cardStars" class="rounded-full bg-black/40 px-4 py-2 font-black text-amber-300">★ </div></div>
-    <div class="flex justify-center gap-4 mt-2"><span class="w-16 h-16 rounded-full bg-rose-500"></span><span class="w-16 h-16 rounded-full bg-sky-500"></span><span class="w-16 h-16 rounded-full bg-rose-500"></span></div>
+    <div class="flex justify-center items-center gap-4 mt-2" aria-hidden="true">
+      <span class="badge" style="background:#ffd23f">💡</span>
+      <span class="badge bell" style="background:#ff5f52">🔔</span>
+      <span class="badge" style="background:#2a313c;color:#fff">؟</span></div>
     <h1 class="text-4xl font-black text-white drop-shadow">من يخمن أولاً؟</h1>
     <p class="font-bold">ثلاث تلميحات، اضغط الجرس قبل غيرك واكتب الكلمة.</p>
     <button type="button" id="goOnline" class="pill dark">العب أونلاين</button>
