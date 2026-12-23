@@ -142,7 +142,10 @@ async function hostStep(room) {
   const word = g.queue[g.round - 1];
   if (g.phase === "hint") {
     const buzz = ids.find((id) => !g.locked[id] && fresh(id)?.type === "buzz");
-    if (buzz) return next("answer", { buzz, msg: "" }, ANSWER_DURATION_MS);
+    if (buzz) {
+      R.hintEnd = R.deadline; // عداد التلميح يستمر أثناء الإجابة
+      return next("answer", { buzz, msg: "" }, ANSWER_DURATION_MS);
+    }
     if (!expired) return;
     if (g.hints < 3) return next("hint", { hints: g.hints + 1, msg: "" }, HINT_DURATION_MS);
     return next("reveal", { winner: null, msg: `انتهى الوقت! الإجابة: "${word.word}"` }, 3500);
@@ -158,7 +161,13 @@ async function hostStep(room) {
     }
     g.locked[g.buzz] = true;
     if (ids.every((id) => g.locked[id])) return next("reveal", { winner: null, msg: `لم يصب أحد! الإجابة: "${word.word}"` }, 3500);
-    return next("hint", { buzz: null, msg: `${g.names[g.buzz]} أخطأ!` }, HINT_DURATION_MS);
+    const wrong = { buzz: null, msg: `${g.names[g.buzz]} أخطأ!` };
+    const left = R.hintEnd - Date.now();
+    if (left > 0 && g.hints >= 3) return next("hint", wrong, Math.max(left, 5000));
+    if (left > 0) return next("hint", wrong, left);
+    // انتهى وقت التلميح أثناء الإجابة: ننتقل للتالي، وفي الأخير مهلة قصيرة للباقين
+    if (g.hints < 3) return next("hint", { ...wrong, hints: g.hints + 1 }, HINT_DURATION_MS);
+    return next("hint", wrong, 5000);
   }
   if (!expired) return;
   if (g.round >= g.queue.length) return next("done", {}, 0);
@@ -242,7 +251,7 @@ function countdown() {
   const left = Math.max(0, R.end - Date.now());
   const sec = Math.ceil(left / 1000);
   el("hintTimerSeconds").textContent = sec + "ث";
-  el("hintProgressBar").style.width = `${(left / (R.view.ms || 1)) * 100}%`;
+  el("hintProgressBar").style.width = `${(left / ((R.view.phase === "hint" ? HINT_DURATION_MS : R.view.ms) || 1)) * 100}%`;
   if (R.view.phase !== "reveal" && sec > 0 && sec <= (R.view.phase === "answer" ? 3 : 5) && sec !== R.tick) sfx.tick();
   R.tick = sec;
 }
