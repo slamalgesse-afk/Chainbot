@@ -146,6 +146,13 @@ const synonymMap = Object.fromEntries(SYNONYMS.trim().split("\n").map((l) => {
 }));
 const acceptedForms = (item) => [item.word, ...(item.aliases || []), ...(synonymMap[squash(item.word)] || [])].map(squash);
 
+// كلمات وصفية لا تكفي وحدها
+const WEAK_PARTS = new Set("ماء طعام مطبخ طبي طبية يدوي يدوية كهرباء كهربائي كهربائية متحرك متنقل ملابس شعر صغير كبير".split(" ").map(squash));
+const partsOf = (item) => [item.word, ...(item.aliases || []), ...(synonymMap[squash(item.word)] || [])]
+  .filter((f) => f.trim().includes(" "))
+  .flatMap((f) => f.trim().split(/\s+/).map(squash))
+  .filter((p) => p.length >= 3 && !WEAK_PARTS.has(p));
+
 // خطأ إملائي واحد: حرف ناقص أو زائد أو مبدل
 function oneTypo(a, b) {
   if (Math.abs(a.length - b.length) > 1) return false;
@@ -159,6 +166,8 @@ isCorrectGuess = function (input, item) {
   if (guess.length < 2) return false;
   const forms = acceptedForms(item);
   if (forms.includes(guess)) return true;
+  // جواب من أكثر من مقطع: يكفي مقطع واحد مميز منه
+  if (partsOf(item).includes(guess) && !wordBank.some((w) => w !== item && squash(w.word) === guess)) return true;
   // لا نتسامح إذا كان المكتوب كلمة أخرى معروفة، ولا مع الكلمات القصيرة
   if (wordBank.some((w) => acceptedForms(w).includes(guess))) return false;
   return forms.some((f) => f.length >= 5 && oneTypo(guess, f));
